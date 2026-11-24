@@ -408,13 +408,16 @@ function M.setup(opts)
     end,
   })
 
-  vim.api.nvim_create_autocmd("User", {
-    group = group,
-    pattern = "TinyCmdlineMoved",
-    callback = function()
-      vim.schedule(fix_pum)
-    end,
-  })
+  -- from nvim 0.13 the wildmenu popup follows the moved cmd window by itself
+  if vim.fn.has("nvim-0.13") == 0 then
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "TinyCmdlineMoved",
+      callback = function()
+        vim.schedule(fix_pum)
+      end,
+    })
+  end
 
   vim.schedule(wrap_and_reposition)
 end

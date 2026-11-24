@@ -193,7 +193,7 @@ vim.api.nvim_create_autocmd("User", {
 })
 ```
 
-tiny-cmdline itself listens to this event to move an open wildmenu popup (built-in completion) along with the window.
+On Neovim 0.12, tiny-cmdline itself listens to this event to move an open wildmenu popup (built-in completion) along with the window. From 0.13 the popup follows the window natively.
 
 ## How It Works
 
