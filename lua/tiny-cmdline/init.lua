@@ -181,6 +181,9 @@ local function compute_title()
   return nil
 end
 
+-- Before nvim 0.13 (neovim#42960), ui2 raises 'cmdheight' to fit the cmdline.
+local ui2_bumps_cmdheight = vim.fn.has("nvim-0.13") == 0
+
 local function set_cmdheight_0()
   vim._with({ noautocmd = true, o = { splitkeep = "screen" } }, function()
     vim.o.cmdheight = 0
@@ -314,7 +317,7 @@ local function tiny_cmdline_show(...)
   local r = orig_cmdline_show(...)
   -- search types need cmdheight=1 for stable IncSearch rendering
   local t = vim.fn.getcmdtype()
-  if t ~= "/" and t ~= "?" then
+  if ui2_bumps_cmdheight and t ~= "/" and t ~= "?" then
     set_cmdheight_0()
   end
   reposition()
@@ -331,7 +334,9 @@ local function tiny_cmdline_hide(...)
     restore()
     -- defer so ui2's OptionSet doesn't re-bump cmdheight after leaving search/native types;
     -- only at level 0, as an outer search may still need cmdheight=1
-    vim.schedule(set_cmdheight_0)
+    if ui2_bumps_cmdheight then
+      vim.schedule(set_cmdheight_0)
+    end
   end
   return r
 end
