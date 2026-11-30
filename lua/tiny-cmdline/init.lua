@@ -31,6 +31,36 @@ local function fix_blink()
   end
 end
 
+--- Returns Blink's (simulated) menu direction.
+---
+--- Mirrors the call in Blink's `menu.update_position`, as if `vim.g.ui_cmdline_pos` were at `row`.
+--- `ui_cmdline_pos` is set to `row` for the duration of the call and then restored.
+--- Returns nil if Blink isn't loaded, the menu isn't open, or Blink found no room to place the menu.
+---
+---@param row integer The 1-indexed `ui_cmdline_pos` row to evaluate.
+---@return 's'|'n'|nil
+local function get_blink_direction(row)
+  local ok_menu, menu = pcall(require, "blink.cmp.completion.windows.menu")
+  local ok_config, blink_config = pcall(require, "blink.cmp.config")
+  if not (ok_menu and ok_config) or not (menu.win and menu.win:is_open()) then
+    return nil
+  end
+  local menu_config = blink_config.completion.menu
+  local saved_pos = vim.g.ui_cmdline_pos
+  vim.g.ui_cmdline_pos = { row, saved_pos and saved_pos[2] or 0 }
+  local ok, pos = pcall(
+    menu.win.get_vertical_direction_and_height,
+    menu.win,
+    menu_config.direction_priority,
+    menu_config.max_height
+  )
+  vim.g.ui_cmdline_pos = saved_pos
+  if not ok or not pos then
+    return nil
+  end
+  return pos.direction
+end
+
 ---@class TinyCmdlineAdapters
 M.adapters = {
   ---@type fun(): nil
@@ -312,7 +342,15 @@ local function reposition()
     pcall(vim.api.nvim_win_set_config, win, cfg)
     applied_title = title
   end
-  vim.g.ui_cmdline_pos = { row + content_height + b, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
+  local ui_cmdline_pos = row + content_height + b
+  -- blink.cmp / nvim-cmp anchor
+  -- We add/remove border size, because we want the menu to not overdraw the border.
+  if get_blink_direction(ui_cmdline_pos) == "n" then
+    ui_cmdline_pos = ui_cmdline_pos - b
+  else
+    ui_cmdline_pos = ui_cmdline_pos + b
+  end
+  vim.g.ui_cmdline_pos = { ui_cmdline_pos, col + b + M.config.menu_col_offset }
   if moved then
     vim.api.nvim_exec_autocmds("User", { pattern = "TinyCmdlineMoved" })
   end
