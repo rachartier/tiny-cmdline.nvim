@@ -54,12 +54,12 @@ end
 ---@field formats TinyCmdlineTitleFormat[] Evaluated in order; first match wins
 
 ---@class TinyCmdlineConfig
----@field width? TinyCmdlineWidthConfig
----@field position? TinyCmdlinePositionConfig
+---@field width TinyCmdlineWidthConfig
+---@field position TinyCmdlinePositionConfig
 ---@field border? string nil = inherit vim.o.winborder at setup() time
----@field menu_col_offset? integer Completion menu offset from the window's left inner edge
----@field native_types? string[] Types shown at the bottom instead of centered (e.g. "/", "?")
----@field title? TinyCmdlineTitleConfig
+---@field menu_col_offset integer Completion menu offset from the window's left inner edge
+---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
+---@field title TinyCmdlineTitleConfig
 ---@field on_reposition? fun() Called after every reposition
 M.config = {
   width = {
@@ -80,14 +80,14 @@ M.config = {
     -- evaluated in order; first match wins. Last entry is the fallback.
     formats = {
       { type = ":", pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" }, title = " Lua " },
-      { type = ":", pattern = "^%s*!",          title = " Shell " },
+      { type = ":", pattern = "^%s*!", title = " Shell " },
       { type = ":", pattern = "^%s*he?l?p?%s+", title = " Help " },
-      { type = "/",                             title = " Search " },
-      { type = "?",                             title = " Search " },
-      { type = "=",                             title = " Expression " },
-      { type = "@",                             title = " Input " },
-      { type = ">",                             title = " Debug " },
-      {                                         title = " CmdLine " },
+      { type = "/", title = " Search " },
+      { type = "?", title = " Search " },
+      { type = "=", title = " Expression " },
+      { type = "@", title = " Input " },
+      { type = ">", title = " Debug " },
+      { title = " CmdLine " },
     },
   },
   on_reposition = nil,
@@ -178,7 +178,6 @@ local function compute_title()
       end
     end
   end
-  return
 end
 
 -- Before nvim 0.13 (neovim#42960), ui2 raises 'cmdheight' to fit the cmdline.
