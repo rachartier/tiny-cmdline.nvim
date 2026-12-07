@@ -13,6 +13,7 @@ A Neovim plugin that repositions the cmdline as a centered floating window, powe
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Highlight Groups](#highlight-groups)
+- [Events](#events)
 - [How It Works](#how-it-works)
 - [Integrations](#integrations)
   - [blink.cmp](#blinkcmp)
@@ -173,11 +174,32 @@ vim.api.nvim_set_hl(0, "TinyCmdlineBorder", { fg = "#your_color" })
 vim.api.nvim_set_hl(0, "TinyCmdlineNormal", { bg = "#your_color" })
 ```
 
+## Events
+
+| Event | Description |
+| --- | --- |
+| `User TinyCmdlineMoved` | Fired after the cmdline window is moved or resized (position or width changed). `vim.g.ui_cmdline_pos` is already updated when it fires. |
+
+The event is triggered from within ui2's cmdline handlers, so wrap anything that redraws or feeds keys in `vim.schedule()`:
+
+```lua
+vim.api.nvim_create_autocmd("User", {
+    pattern = "TinyCmdlineMoved",
+    callback = function()
+        vim.schedule(function()
+            -- e.g. reposition your own completion menu using vim.g.ui_cmdline_pos
+        end)
+    end,
+})
+```
+
+On Neovim 0.12, tiny-cmdline itself listens to this event to move an open wildmenu popup (built-in completion) along with the window. From 0.13 the popup follows the window natively.
+
 ## How It Works
 
-tiny-cmdline hooks into Neovim's internal `vim._core.ui2` system, which manages the floating cmdline window introduced in Neovim 0.12. On every `CmdlineEnter` it repositions that window to the center of the editor, and on `CmdlineLeave` it restores the original position so that post-command messages still render correctly at the bottom.
+tiny-cmdline hooks into Neovim's internal `vim._core.ui2` system, which manages the floating cmdline window introduced in Neovim 0.12. It wraps ui2's `cmdline_show` and `cmdline_hide` handlers: on every show it repositions that window to the center of the editor, and once the last cmdline level is hidden it restores ui2's original window state so that post-command messages still render correctly at the bottom. Nested cmdlines (e.g. `<C-r>=`) and cmdline blocks (e.g. `:function`) keep the centered window until they are fully closed.
 
-Cmdline types listed in `native_types` (search by default) are pinned to the bottom at full width, preserving the native search experience.
+Cmdline types listed in `native_types` (search by default) are left to ui2, which renders them at the bottom at full width, preserving the native search experience.
 
 The window position is also updated on `VimResized` and `TabEnter` to stay correctly centered after layout changes.
 
