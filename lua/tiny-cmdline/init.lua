@@ -338,5 +338,3 @@ function M.setup(opts)
 end
 
 return M
-
--- vim: ts=2
