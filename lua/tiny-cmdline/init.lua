@@ -4,7 +4,7 @@ M._initialized = false
 
 ---@class TinyCmdlineAdapters
 M.adapters = {
-  ---@type fun(): nil
+  ---@type fun()
   blink = function()
     local ok, menu = pcall(require, "blink.cmp.completion.windows.menu")
     if ok and menu.win and menu.win:is_open() then
@@ -44,8 +44,8 @@ end
 ---@field y string|integer Vertical position: "50%" = center, integer = absolute rows from top
 
 ---@class TinyCmdlineTitleFormat
----@field type string|string[]|nil getcmdtype() value(s) to match; nil = any
----@field pattern string|string[]|nil Lua pattern(s) matched against getcmdline(); nil = always
+---@field type? string|string[] getcmdtype() value(s) to match; nil = any
+---@field pattern? string|string[] Lua pattern(s) matched against getcmdline(); nil = always
 ---@field title string Title text to display (include leading/trailing spaces as desired)
 
 ---@class TinyCmdlineTitleConfig
@@ -80,14 +80,14 @@ M.config = {
     -- evaluated in order; first match wins. Last entry is the fallback.
     formats = {
       { type = ":", pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" }, title = " Lua " },
-      { type = ":", pattern = "^%s*!", title = " Shell " },
+      { type = ":", pattern = "^%s*!",          title = " Shell " },
       { type = ":", pattern = "^%s*he?l?p?%s+", title = " Help " },
-      { type = "/", title = " Search " },
-      { type = "?", title = " Search " },
-      { type = "=", title = " Expression " },
-      { type = "@", title = " Input " },
-      { type = ">", title = " Debug " },
-      { title = " CmdLine " },
+      { type = "/",                             title = " Search " },
+      { type = "?",                             title = " Search " },
+      { type = "=",                             title = " Expression " },
+      { type = "@",                             title = " Input " },
+      { type = ">",                             title = " Debug " },
+      {                                         title = " CmdLine " },
     },
   },
   on_reposition = nil,
@@ -117,7 +117,6 @@ local function geometry(content_height)
   return width, row, col, b
 end
 
-local cmdline_type = nil ---@type string?
 local original_ui_cmdline_pos = nil ---@type table?
 local cmd_win_saved = nil ---@type table?
 local ui2 = nil ---@type table?
@@ -160,7 +159,7 @@ end
 local function compute_title()
   local cfg = M.config.title
   if not cfg or not cfg.enabled or vim.fn.getcmdtype() == "" then
-    return nil
+    return
   end
   local cmdline = vim.fn.getcmdline() or ""
   for _, fmt in ipairs(cfg.formats or {}) do
@@ -383,7 +382,7 @@ function M.setup(opts)
   original_ui_cmdline_pos = vim.g.ui_cmdline_pos
   cmd_win_saved = nil
   M.config = vim.tbl_deep_extend("force", M.config, opts or {})
-  if M.config.border == nil then
+  if not M.config.border then
     local wb = vim.o.winborder
     M.config.border = wb ~= "" and wb or "rounded"
   end
