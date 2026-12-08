@@ -34,32 +34,40 @@ local function fix_pum()
   vim.api.nvim_feedkeys(vim.keycode(keys), "n", false)
 end
 
+---@alias _vim.o.winborder "bold"|"double"|"none"|"rounded"|"shadow"|"single"|"solid"
+--- BUG[^1] for some reason `vim.api.nvim_win_set_config` (also `nvim_open_win()`) do not accept below:
+--- -- |string[8] Exactly 8 characters that represent corners/borders clockwise starting from top-left
+--- [^1]: tested on version: **NVIM v0.12.4**
+
+---@alias _vim.cmdline_types ':'|'>'|'/'|'?'|'@'|'-'|'=' |''
+
 ---@class TinyCmdlineWidthConfig
----@field value string|integer Width: "60%" = fraction of editor columns, integer = absolute columns
----@field min integer Minimum width in columns
----@field max integer Maximum width in columns
+---@field value? string|integer Width: "60%" => fraction of editor columns, _integer_ => absolute columns
+---@field min? integer Minimum width in columns
+---@field max? integer Maximum width in columns
 
 ---@class TinyCmdlinePositionConfig
----@field x string|integer Horizontal position: "50%" = center, integer = absolute columns from left
----@field y string|integer Vertical position: "50%" = center, integer = absolute rows from top
+---@field x? string|integer Horizontal position: "50%" => center, _integer_ => absolute columns from left
+---@field y? string|integer Vertical position: "50%" => center, _integer_ => absolute rows from top
 
 ---@class TinyCmdlineTitleFormat
----@field type? string|string[] getcmdtype() value(s) to match; nil = any
----@field pattern? string|string[] Lua pattern(s) matched against getcmdline(); nil = always
----@field title string Title text to display (include leading/trailing spaces as desired)
+---@field type? _vim.cmdline_types|_vim.cmdline_types[] `vim.fn.getcmdtype()` value(s) to match; _nil_ => any
+---@field title? string Title text to display (include leading/trailing spaces as desired)
+---@field pattern? string|string[] Lua pattern(s) matched against getcmdline(); _nil_ => always
 
 ---@class TinyCmdlineTitleConfig
----@field enabled boolean
----@field pos "left"|"center"|"right"
----@field formats TinyCmdlineTitleFormat[] Evaluated in order; first match wins
+---@field enabled? boolean
+---@field pos? "left"|"center"|"right"
+---@field formats? TinyCmdlineTitleFormat[] Evaluated in order; first match wins
 
+--- All options are optional, otherwise the lsp will want you to fill all or none of the fields.
 ---@class TinyCmdlineConfig
----@field width TinyCmdlineWidthConfig
----@field position TinyCmdlinePositionConfig
----@field border? string nil = inherit vim.o.winborder at setup() time
----@field menu_col_offset integer Completion menu offset from the window's left inner edge
----@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
----@field title TinyCmdlineTitleConfig
+---@field width? TinyCmdlineWidthConfig
+---@field position? TinyCmdlinePositionConfig
+---@field border? _vim.o.winborder _nil_ => inherit `vim.o.winborder` at `setup()` time. See `:h 'winborder'` for more.
+---@field menu_col_offset? integer Completion menu offset from the window's left inner edge
+---@field native_types? _vim.cmdline_types[] Types shown at the bottom instead of centered (e.g. "/", "?")
+---@field title? TinyCmdlineTitleConfig
 ---@field on_reposition? fun() Called after every reposition
 M.config = {
   width = {
@@ -71,30 +79,36 @@ M.config = {
     x = "50%",
     y = "50%",
   },
-  border = nil,
+  --- _8-char-pattern_ do not work, see _Bug_ above
+  border = not vim.o.winborder:match(",") and vim.o.winborder or "rounded",
   menu_col_offset = 3,
   native_types = { "/", "?" },
   title = {
     enabled = false,
     pos = "center",
     -- evaluated in order; first match wins. Last entry is the fallback.
+    -- stylua: ignore
     formats = {
-      { type = ":", pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" }, title = " Lua " },
-      { type = ":", pattern = "^%s*!",          title = " Shell " },
-      { type = ":", pattern = "^%s*he?l?p?%s+", title = " Help " },
-      { type = "/",                             title = " Search " },
-      { type = "?",                             title = " Search " },
-      { type = "=",                             title = " Expression " },
-      { type = "@",                             title = " Input " },
-      { type = ">",                             title = " Debug " },
-      {                                         title = " CmdLine " },
+      { type = ":", title = " Lua ",       pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" } },
+      { type = ":", title = " Shell ",     pattern = "^%s*!" },
+      { type = ":", title = " Help ",      pattern = "^%s*he?l?p?%s+" },
+      { type = "/", title = " Search "     },
+      { type = "?", title = " Search "     },
+      { type = "=", title = " Expression " },
+      { type = "@", title = " Input "      },
+      { type = ">", title = " Debug "      },
+      {             title = " CmdLine "    },
     },
   },
   on_reposition = nil,
 }
 
--- "60%" -> fraction of available; integer -> absolute
+--- "60%" -> fraction of available; integer -> absolute
+---@param value? string|integer
+---@param available integer
+---@return integer
 local function parse_dimension(value, available)
+  value = value or available * 0.5 -- correspond to default value
   if type(value) == "string" then
     return math.floor(available * tonumber(value:match("^(%d+)%%$")) / 100)
   end
@@ -105,16 +119,21 @@ end
 ---@return integer width, integer row, integer col, integer b
 local function geometry(content_height)
   local cols, lines = vim.o.columns, vim.o.lines
-  local b = M.config.border == "none" and 0 or 1
-  local width = math.max(
-    M.config.width.min,
-    math.min(M.config.width.max, parse_dimension(M.config.width.value, cols))
+  local border_width = M.config.border == "none" and 0 or 1
+  ---Added (meaningless[^1]) fallback integers in case M.config.width is not set. Ignore goofy lsp hover-text
+  ---[^1]: Not actually meaningless, as they are needed for `math.min`|`math.max`, but never used.
+  local width = math.min(
+    math.max(
+      M.config.width.min or 0,
+      math.min(M.config.width.max or cols, parse_dimension(M.config.width.value, cols))
+    ),
+    cols - border_width * 2
   )
-  width = math.min(width, cols - b * 2)
 
-  local row = math.max(0, parse_dimension(M.config.position.y, lines - content_height - b * 2))
-  local col = math.max(0, parse_dimension(M.config.position.x, cols - width - b * 2))
-  return width, row, col, b
+  local row =
+    math.max(0, parse_dimension(M.config.position.y, lines - content_height - border_width * 2))
+  local col = math.max(0, parse_dimension(M.config.position.x, cols - width - border_width * 2))
+  return width, row, col, border_width
 end
 
 local original_ui_cmdline_pos = nil ---@type table?
@@ -145,14 +164,18 @@ local function set_winhighlight(win, value)
   end)
 end
 
-local function type_matches(filter, t)
+---Checks wether `filter` either contains or is equal to `cmdtype`
+---@param filter _vim.cmdline_types|_vim.cmdline_types[]
+---@param cmdtype _vim.cmdline_types
+---@return boolean
+local function type_matches(filter, cmdtype)
   if not filter then
     return true
   end
   if type(filter) == "string" then
-    return filter == t
+    return filter == cmdtype
   end
-  return vim.tbl_contains(filter, t)
+  return vim.tbl_contains(filter, cmdtype)
 end
 
 ---@return string?
@@ -161,7 +184,7 @@ local function compute_title()
   if not cfg or not cfg.enabled or vim.fn.getcmdtype() == "" then
     return
   end
-  local cmdline = vim.fn.getcmdline() or ""
+  local cmdline = vim.fn.getcmdline()
   for _, fmt in ipairs(cfg.formats or {}) do
     if type_matches(fmt.type, vim.fn.getcmdtype()) then
       local patterns = fmt.pattern
@@ -268,7 +291,7 @@ local function reposition()
   end
   local current = vim.api.nvim_win_get_config(win)
   local content_height = math.max(1, vim.api.nvim_win_get_height(win))
-  local width, row, col, b = geometry(content_height)
+  local width, row, col, border_width = geometry(content_height)
   local title = compute_title()
   local borderless = M.config.border == "none" or M.config.border == nil
   local moved = current.relative ~= "editor"
@@ -290,7 +313,8 @@ local function reposition()
     pcall(vim.api.nvim_win_set_config, win, cfg)
     applied_title = title
   end
-  vim.g.ui_cmdline_pos = { row + content_height + b * 2, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
+  vim.g.ui_cmdline_pos = -- blink.cmp / nvim-cmp anchor
+    { row + content_height + border_width * 2, col + border_width + M.config.menu_col_offset }
   if moved then
     vim.api.nvim_exec_autocmds("User", { pattern = "TinyCmdlineMoved" })
   end
@@ -362,12 +386,15 @@ local function wrap_and_reposition()
   reposition()
 end
 
----@param opts TinyCmdlineConfig?
+---@param opts? TinyCmdlineConfig
 function M.setup(opts)
   if M._initialized then
     return
   end
   M._initialized = true
+
+  opts = opts or vim.g.tiny_cmdline or {}
+  M.config = vim.tbl_deep_extend("force", M.config, opts)
 
   if vim.fn.has("nvim-0.12") == 0 then
     vim.notify("tiny-cmdline.nvim requires Neovim >= 0.12", vim.log.levels.WARN)
@@ -380,11 +407,6 @@ function M.setup(opts)
 
   original_ui_cmdline_pos = vim.g.ui_cmdline_pos
   cmd_win_saved = nil
-  M.config = vim.tbl_deep_extend("force", M.config, opts or {})
-  if not M.config.border then
-    local wb = vim.o.winborder
-    M.config.border = wb ~= "" and wb or "rounded"
-  end
 
   local group = vim.api.nvim_create_augroup("tiny-cmdline", { clear = true })
   vim.api.nvim_create_autocmd("FileType", {

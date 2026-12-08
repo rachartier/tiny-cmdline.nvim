@@ -1,3 +1,4 @@
+vim.o.cmdheight = 0 -- Now you don't have to do it manually
 vim.api.nvim_create_autocmd("UIEnter", {
   once = true,
   callback = function()
@@ -5,7 +6,6 @@ vim.api.nvim_create_autocmd("UIEnter", {
     if not ok or m._initialized then
       return
     end
-    local opts = type(vim.g.tiny_cmdline) == "table" and vim.g.tiny_cmdline or {}
-    m.setup(opts)
+    m.setup() -- moved `vim.g.tiny_cmdline` logic to `M.setup()`
   end,
 })
