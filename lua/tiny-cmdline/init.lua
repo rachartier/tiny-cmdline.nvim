@@ -80,14 +80,14 @@ M.config = {
     -- evaluated in order; first match wins. Last entry is the fallback.
     formats = {
       { type = ":", pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" }, title = " Lua " },
-      { type = ":", pattern = "^%s*!",          title = " Shell " },
+      { type = ":", pattern = "^%s*!", title = " Shell " },
       { type = ":", pattern = "^%s*he?l?p?%s+", title = " Help " },
-      { type = "/",                             title = " Search " },
-      { type = "?",                             title = " Search " },
-      { type = "=",                             title = " Expression " },
-      { type = "@",                             title = " Input " },
-      { type = ">",                             title = " Debug " },
-      {                                         title = " CmdLine " },
+      { type = "/", title = " Search " },
+      { type = "?", title = " Search " },
+      { type = "=", title = " Expression " },
+      { type = "@", title = " Input " },
+      { type = ">", title = " Debug " },
+      { title = " CmdLine " },
     },
   },
   on_reposition = nil,
@@ -121,6 +121,7 @@ local original_ui_cmdline_pos = nil ---@type table|nil
 local cmd_win_saved = nil ---@type table|nil
 local ui2 = nil ---@type table|nil
 local applied_title = nil ---@type string|nil
+local msg_zindex_saved = nil ---@type {win: integer, zindex: integer}|nil
 
 local WINHIGHLIGHT =
   "Normal:TinyCmdlineNormal,FloatBorder:TinyCmdlineBorder,FloatTitle:TinyCmdlineTitle"
@@ -184,6 +185,11 @@ end
 -- Before nvim 0.13 (neovim#42960), ui2 raises 'cmdheight' to fit the cmdline.
 local ui2_bumps_cmdheight = vim.fn.has("nvim-0.13") == 0
 
+-- From nvim 0.13, floats below the message layer (kZIndexMessages) are kept above the bottom rows
+-- the cmd window would fill, wherever it is; a bordered centered cmdline pushes ui2's msg window up.
+local MESSAGE_LAYER_ZINDEX = 200
+local cmdline_pushes_msg_win = not ui2_bumps_cmdheight
+
 local function set_cmdheight_0()
   vim._with({ noautocmd = true, o = { splitkeep = "screen" } }, function()
     vim.o.cmdheight = 0
@@ -231,9 +237,32 @@ local function save(win)
   }
 end
 
+--- Lifts ui2's msg window to the message layer so the centered cmdline doesn't push it up.
+---@param msg_win integer
+local function raise_msg_win(msg_win)
+  if msg_zindex_saved and msg_zindex_saved.win == msg_win then
+    return
+  end
+  local zindex = vim.api.nvim_win_get_config(msg_win).zindex
+  if zindex >= MESSAGE_LAYER_ZINDEX then
+    return
+  end
+  msg_zindex_saved = { win = msg_win, zindex = zindex }
+  vim.api.nvim_win_set_config(msg_win, { zindex = MESSAGE_LAYER_ZINDEX })
+end
+
+local function lower_msg_win()
+  local saved = msg_zindex_saved
+  msg_zindex_saved = nil
+  if saved and vim.api.nvim_win_is_valid(saved.win) then
+    vim.api.nvim_win_set_config(saved.win, { zindex = saved.zindex })
+  end
+end
+
 -- Undoes everything reposition() changed, so native types and post-command messages get ui2's window.
 local function restore()
   applied_title = nil
+  lower_msg_win()
   vim.g.ui_cmdline_pos = original_ui_cmdline_pos
   local saved = cmd_win_saved
   if not saved then
@@ -263,6 +292,10 @@ local function reposition()
   end
 
   save(win) -- no-op unless ui2 replaced the window since the last snapshot
+  local msg_win = ui2.wins.msg
+  if cmdline_pushes_msg_win and msg_win and vim.api.nvim_win_is_valid(msg_win) then
+    raise_msg_win(msg_win)
+  end
   local winhighlight = get_styled_winhighlight()
   if vim.wo[win].winhighlight ~= winhighlight then
     set_winhighlight(win, winhighlight)
