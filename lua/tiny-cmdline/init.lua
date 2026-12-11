@@ -80,14 +80,14 @@ M.config = {
     -- evaluated in order; first match wins. Last entry is the fallback.
     formats = {
       { type = ":", pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" }, title = " Lua " },
-      { type = ":", pattern = "^%s*!", title = " Shell " },
+      { type = ":", pattern = "^%s*!",          title = " Shell " },
       { type = ":", pattern = "^%s*he?l?p?%s+", title = " Help " },
-      { type = "/", title = " Search " },
-      { type = "?", title = " Search " },
-      { type = "=", title = " Expression " },
-      { type = "@", title = " Input " },
-      { type = ">", title = " Debug " },
-      { title = " CmdLine " },
+      { type = "/",                             title = " Search " },
+      { type = "?",                             title = " Search " },
+      { type = "=",                             title = " Expression " },
+      { type = "@",                             title = " Input " },
+      { type = ">",                             title = " Debug " },
+      {                                         title = " CmdLine " },
     },
   },
   on_reposition = nil,
@@ -121,7 +121,7 @@ local original_ui_cmdline_pos = nil ---@type table|nil
 local cmd_win_saved = nil ---@type table|nil
 local ui2 = nil ---@type table|nil
 local applied_title = nil ---@type string|nil
-local msg_zindex_saved = nil ---@type {win: integer, zindex: integer}|nil
+local frame_win = nil ---@type integer|nil
 
 local WINHIGHLIGHT =
   "Normal:TinyCmdlineNormal,FloatBorder:TinyCmdlineBorder,FloatTitle:TinyCmdlineTitle"
@@ -185,10 +185,10 @@ end
 -- Before nvim 0.13 (neovim#42960), ui2 raises 'cmdheight' to fit the cmdline.
 local ui2_bumps_cmdheight = vim.fn.has("nvim-0.13") == 0
 
--- From nvim 0.13, floats below the message layer (kZIndexMessages) are kept above the bottom rows
--- the cmd window would fill, wherever it is; a bordered centered cmdline pushes ui2's msg window up.
-local MESSAGE_LAYER_ZINDEX = 200
-local cmdline_pushes_msg_win = not ui2_bumps_cmdheight
+-- nvim 0.13+ keeps floats below zindex 200 above the cmd window's full height, wherever it is. The
+-- border goes in a frame window so only the text rows count; both sit at 200+ so neither is pushed.
+local FRAME_ZINDEX = 200
+local CMD_ZINDEX = FRAME_ZINDEX + 1
 
 local function set_cmdheight_0()
   vim._with({ noautocmd = true, o = { splitkeep = "screen" } }, function()
@@ -232,37 +232,36 @@ local function save(win)
       row = current.row,
       width = current.width,
       border = current.border,
+      zindex = current.zindex,
     },
     winhighlight = vim.wo[win].winhighlight,
   }
 end
 
---- Lifts ui2's msg window to the message layer so the centered cmdline doesn't push it up.
----@param msg_win integer
-local function raise_msg_win(msg_win)
-  if msg_zindex_saved and msg_zindex_saved.win == msg_win then
+---@param cfg vim.api.keyset.win_config
+local function show_frame(cfg)
+  if frame_win and vim.api.nvim_win_is_valid(frame_win) then
+    vim.api.nvim_win_set_config(frame_win, cfg)
     return
   end
-  local zindex = vim.api.nvim_win_get_config(msg_win).zindex
-  if zindex >= MESSAGE_LAYER_ZINDEX then
-    return
-  end
-  msg_zindex_saved = { win = msg_win, zindex = zindex }
-  vim.api.nvim_win_set_config(msg_win, { zindex = MESSAGE_LAYER_ZINDEX })
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  cfg = vim.tbl_extend("force", cfg, { focusable = false, style = "minimal", noautocmd = true })
+  frame_win = vim.api.nvim_open_win(buf, false, cfg)
+  set_winhighlight(frame_win, WINHIGHLIGHT)
 end
 
-local function lower_msg_win()
-  local saved = msg_zindex_saved
-  msg_zindex_saved = nil
-  if saved and vim.api.nvim_win_is_valid(saved.win) then
-    vim.api.nvim_win_set_config(saved.win, { zindex = saved.zindex })
+local function close_frame()
+  if frame_win and vim.api.nvim_win_is_valid(frame_win) then
+    vim.api.nvim_win_close(frame_win, true)
   end
+  frame_win = nil
 end
 
 -- Undoes everything reposition() changed, so native types and post-command messages get ui2's window.
 local function restore()
   applied_title = nil
-  lower_msg_win()
+  close_frame()
   vim.g.ui_cmdline_pos = original_ui_cmdline_pos
   local saved = cmd_win_saved
   if not saved then
@@ -292,10 +291,6 @@ local function reposition()
   end
 
   save(win) -- no-op unless ui2 replaced the window since the last snapshot
-  local msg_win = ui2.wins.msg
-  if cmdline_pushes_msg_win and msg_win and vim.api.nvim_win_is_valid(msg_win) then
-    raise_msg_win(msg_win)
-  end
   local winhighlight = get_styled_winhighlight()
   if vim.wo[win].winhighlight ~= winhighlight then
     set_winhighlight(win, winhighlight)
@@ -304,24 +299,38 @@ local function reposition()
   local content_height = math.max(1, vim.api.nvim_win_get_height(win))
   local width, row, col, b = geometry(content_height)
   local title = compute_title()
-  local borderless = M.config.border == "none" or M.config.border == nil
   local moved = current.relative ~= "editor"
-    or current.row ~= row
-    or current.col ~= col
+    or current.row ~= row + b
+    or current.col ~= col + b
     or current.width ~= width
-  if moved or applied_title ~= title then
-    local cfg = {
+  local frame_stale = b > 0
+    and not (
+      frame_win
+      and vim.api.nvim_win_is_valid(frame_win)
+      and vim.api.nvim_win_get_height(frame_win) == content_height
+    )
+  if moved or applied_title ~= title or frame_stale then
+    pcall(vim.api.nvim_win_set_config, win, {
       relative = "editor",
-      row = row,
-      col = col,
+      row = row + b,
+      col = col + b,
       width = width,
-      border = M.config.border,
-    }
-    if title and title ~= "" and not borderless then
-      cfg.title = title
-      cfg.title_pos = M.config.title and M.config.title.pos or "left"
+      border = "none",
+      zindex = CMD_ZINDEX,
+    })
+    if b > 0 then
+      pcall(show_frame, {
+        relative = "editor",
+        row = row,
+        col = col,
+        width = width,
+        height = content_height,
+        border = M.config.border,
+        zindex = FRAME_ZINDEX,
+        title = title or "",
+        title_pos = M.config.title and M.config.title.pos or "left",
+      })
     end
-    pcall(vim.api.nvim_win_set_config, win, cfg)
     applied_title = title
   end
   vim.g.ui_cmdline_pos = { row + content_height + b * 2, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
