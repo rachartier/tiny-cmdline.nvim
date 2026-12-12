@@ -71,6 +71,7 @@ M.adapters = {
 ---@field position TinyCmdlinePositionConfig
 ---@field border string|nil nil = inherit vim.o.winborder at setup() time
 ---@field menu_col_offset integer Completion menu offset from the window's left inner edge
+---@field menu_direction 'n'|'s' The configured direction of the completion menu
 ---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field title TinyCmdlineTitleConfig
 ---@field on_reposition fun()|nil Called after every reposition
@@ -87,6 +88,7 @@ M.config = {
   },
   border = nil,
   menu_col_offset = 3,
+  menu_direction = "s",
   native_types = { "/", "?" },
   title = {
     enabled = false,
@@ -357,7 +359,11 @@ local function reposition()
     end
     applied_title = title
   end
-  vim.g.ui_cmdline_pos = { row + content_height + b * 2, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
+
+  -- A south menu is anchored below the window's bottom edge, a north one at its top edge, so a
+  -- multi-line cmdline doesn't get covered.
+  local menu_row = M.config.menu_direction == "s" and row + content_height + b * 2 or row + 1
+  vim.g.ui_cmdline_pos = { menu_row, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
   if moved then
     vim.api.nvim_exec_autocmds("User", { pattern = "TinyCmdlineMoved" })
   end
@@ -427,6 +433,15 @@ end
 local function wrap_and_reposition()
   wrap_cmdline_fns()
   reposition()
+end
+
+--- Whether tiny-cmdline currently shows the cmdline, i.e., a cmdline of a non-native type is open.
+---
+--- Useful for completion plugins that need to know where the cmdline is.
+---
+---@return boolean
+function M.is_active()
+  return wrapped and is_styled() and get_cmd_win() ~= nil
 end
 
 ---@param opts TinyCmdlineConfig?

@@ -140,6 +140,13 @@ require("tiny-cmdline").setup({
     -- Used to align blink.cmp / nvim-cmp menus with the cmdline window
     menu_col_offset = 3,
 
+    -- Whether the completion menu is configured to be north or south-facing.
+    -- This influences the row offset.
+    -- Keep this in sync with your completion menu provider.
+    --
+    --@type 'n'|'s'|nil
+    menu_direction = 's',
+
     -- Cmdline types rendered at the bottom of the screen instead of centered
     -- "/" and "?" (search) are kept native by default
     native_types = { "/", "?" },
@@ -232,6 +239,24 @@ require("tiny-cmdline").setup({
     integrations = {
         blink = { enabled = true },
         wildmenu = { enabled = false },
+    },
+})
+```
+
+blink.cmp picks the menu direction on its own (south first, north if there isn't enough room), while tiny-cmdline computes `vim.g.ui_cmdline_pos` for the direction set in `menu_direction`. If blink flips to the other side, the menu ends up misaligned (e.g., overlapping the border). To prevent that, pin blink's `direction_priority` to `menu_direction` while the tiny cmdline is shown, and keep blink's default for everything else (e.g., native `/` and `?` search at the bottom of the screen):
+
+```lua
+require("blink.cmp").setup({
+    completion = {
+        menu = {
+            direction_priority = function()
+                local tiny_cmdline = require("tiny-cmdline")
+                if tiny_cmdline.is_active() then
+                    return { tiny_cmdline.config.menu_direction }
+                end
+                return { "s", "n" }
+            end,
+        },
     },
 })
 ```
