@@ -140,6 +140,13 @@ require("tiny-cmdline").setup({
     -- Used to align blink.cmp / nvim-cmp menus with the cmdline window
     menu_col_offset = 3,
 
+    -- Whether the completion menu is configured to be north or south-facing.
+    -- This influences the row offset.
+    -- Keep this in sync with your completion menu provider.
+    --
+    --@type 'n'|'s'|nil
+    menu_direction = 's',
+
     -- Cmdline types rendered at the bottom of the screen instead of centered
     -- "/" and "?" (search) are kept native by default
     native_types = { "/", "?" },
@@ -152,8 +159,17 @@ require("tiny-cmdline").setup({
         pos = "center",  -- "left" | "center" | "right"
     },
 
-    -- Optional callback invoked after every reposition
-    on_reposition = nil,
+    -- Built-in integrations with completion plugins
+    integrations = {
+        -- Keep the blink.cmp menu aligned with the cmdline window
+        blink = {
+            enabled = false,
+        },
+        -- Keep the wildmenu aligned with the cmdline window (Neovim 0.12 only; 0.13+ does it natively)
+        wildmenu = {
+            enabled = true,
+        },
+    },
 })
 ```
 
@@ -193,7 +209,7 @@ vim.api.nvim_create_autocmd("User", {
 })
 ```
 
-On Neovim 0.12, tiny-cmdline itself listens to this event to move an open wildmenu popup (built-in completion) along with the window. From 0.13 the popup follows the window natively.
+tiny-cmdline itself listens to this event to move the blink.cmp menu along with the window when `integrations.blink.enabled` is set. On Neovim 0.12, it also moves an open wildmenu popup (built-in completion) when `integrations.wildmenu.enabled` is set. From 0.13 the popup follows the window natively.
 
 ## How It Works
 
@@ -209,18 +225,39 @@ tiny-cmdline is compatible with the most common completion plugins. The table be
 
 | Plugin | Menu repositions on open | Menu repositions on window resize | Extra config required |
 | --- | --- | --- | --- |
-| **blink.cmp** | :heavy_check_mark: with adapter | :heavy_check_mark: with adapter | :heavy_check_mark: see below |
+| **blink.cmp** | :heavy_check_mark: with integration | :heavy_check_mark: with integration | :heavy_check_mark: see below |
 | **nvim-cmp** | :heavy_check_mark: | :x: (not yet supported) | :x: |
 | **mini.cmdline** | :heavy_check_mark: | :x: (not yet supported) | :x: |
 | **Default (built-in)** | :heavy_check_mark: | :x: (not yet supported) | :x: |
 
 ### blink.cmp
 
-blink.cmp manages its own menu position independently. Use the built-in adapter so it follows the repositioned cmdline window:
+blink.cmp manages its own menu position independently. tiny-cmdline ships a built-in integration that moves an open blink.cmp menu whenever the cmdline window is moved or resized. It is disabled by default; enable it so the menu follows the repositioned cmdline window:
 
 ```lua
 require("tiny-cmdline").setup({
-    on_reposition = require("tiny-cmdline").adapters.blink,
+    integrations = {
+        blink = { enabled = true },
+        wildmenu = { enabled = false },
+    },
+})
+```
+
+blink.cmp picks the menu direction on its own (south first, north if there isn't enough room), while tiny-cmdline computes `vim.g.ui_cmdline_pos` for the direction set in `menu_direction`. If blink flips to the other side, the menu ends up misaligned (e.g., overlapping the border). To prevent that, pin blink's `direction_priority` to `menu_direction` while the tiny cmdline is shown, and keep blink's default for everything else (e.g., native `/` and `?` search at the bottom of the screen):
+
+```lua
+require("blink.cmp").setup({
+    completion = {
+        menu = {
+            direction_priority = function()
+                local tiny_cmdline = require("tiny-cmdline")
+                if tiny_cmdline.is_active() then
+                    return { tiny_cmdline.config.menu_direction }
+                end
+                return { "s", "n" }
+            end,
+        },
+    },
 })
 ```
 
