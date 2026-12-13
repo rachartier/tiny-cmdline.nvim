@@ -503,6 +503,11 @@ local function shift_active_position_preset(shift)
   reposition()
   -- Reposition by itself does not trigger a redraw. We need to force it.
   vim.cmd.redraw()
+  -- nvim 0.13 moves the wildmenu popup along with the cmd window only on a resize, so a move
+  -- from here needs the fix too (on 0.12 the TinyCmdlineMoved handler already does it)
+  if M.config.integrations.wildmenu.enabled and vim.fn.has("nvim-0.13") == 1 then
+    vim.schedule(fix_pum)
+  end
 end
 
 ---@param opts TinyCmdlineConfig?

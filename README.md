@@ -229,7 +229,7 @@ vim.api.nvim_create_autocmd("User", {
 })
 ```
 
-tiny-cmdline itself listens to this event to move the blink.cmp menu along with the window when `integrations.blink.enabled` is set. On Neovim 0.12, it also moves an open wildmenu popup (built-in completion) when `integrations.wildmenu.enabled` is set. From 0.13 the popup follows the window natively.
+tiny-cmdline itself listens to this event to move the blink.cmp menu along with the window when `integrations.blink.enabled` is set. On Neovim 0.12, it also moves an open wildmenu popup (built-in completion) when `integrations.wildmenu.enabled` is set. From 0.13 the popup follows the window natively on a resize; tiny-cmdline still moves it after switching position presets.
 
 ## How It Works
 
