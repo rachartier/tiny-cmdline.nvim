@@ -45,6 +45,7 @@ M.adapters = {
 ---@class TinyCmdlinePositionConfig
 ---@field x string|integer Horizontal position: "50%" = center, integer = absolute columns from left
 ---@field y string|integer Vertical position: "50%" = center, integer = absolute rows from top
+---@field menu_direction 'n'|'s'|nil Side of the window the completion menu opens on; nil = "s"
 
 ---@class TinyCmdlinePositionOverride
 ---@field x string|integer|nil
@@ -76,7 +77,6 @@ M.adapters = {
 ---@field position_presets TinyCmdlinePositionConfig[]
 ---@field border string|nil nil = inherit vim.o.winborder at setup() time
 ---@field menu_col_offset integer Completion menu offset from the window's left inner edge
----@field menu_direction 'n'|'s' The configured direction of the completion menu
 ---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field title TinyCmdlineTitleConfig
 ---@field on_reposition fun()|nil Called after every reposition
@@ -90,20 +90,23 @@ M.config = {
   position = {
     x = "50%",
     y = "50%",
+    menu_direction = "s",
   },
   position_presets = {
     {
       x = "50%",
       y = "90%",
+      -- there's little room below a window this low
+      menu_direction = "n",
     },
     {
       x = "50%",
       y = "20%",
+      menu_direction = "s",
     },
   },
   border = nil,
   menu_col_offset = 3,
-  menu_direction = "s",
   native_types = { "/", "?" },
   title = {
     enabled = false,
@@ -153,6 +156,16 @@ local function get_active_position()
   else
     return M.config.position_presets[active_position_preset]
   end
+end
+
+---Returns the side of the window the completion menu opens on at the active position.
+---
+---Completion plugins that pick the menu direction themselves (e.g., blink.cmp) should be pinned to
+---it, as vim.g.ui_cmdline_pos is computed for this direction.
+---
+---@return 'n'|'s'
+function M.get_menu_direction()
+  return get_active_position().menu_direction or "s"
 end
 
 -- "60%" -> fraction of available; integer -> absolute
@@ -399,7 +412,7 @@ local function reposition()
 
   -- A south menu is anchored below the window's bottom edge, a north one at its top edge, so a
   -- multi-line cmdline doesn't get covered.
-  local menu_row = M.config.menu_direction == "s" and row + content_height + b * 2 or row + 1
+  local menu_row = M.get_menu_direction() == "s" and row + content_height + b * 2 or row + 1
   vim.g.ui_cmdline_pos = { menu_row, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
   if moved then
     vim.api.nvim_exec_autocmds("User", { pattern = "TinyCmdlineMoved" })
