@@ -3,8 +3,8 @@ local M = {}
 M._initialized = false
 
 ---@class TinyCmdlineAdapters
+---@field blink fun()
 M.adapters = {
-  ---@type fun(): nil
   blink = function()
     local ok, menu = pcall(require, "blink.cmp.completion.windows.menu")
     if ok and menu.win and menu.win:is_open() then
@@ -39,13 +39,22 @@ end
 ---@field min integer Minimum width in columns
 ---@field max integer Maximum width in columns
 
+---@class TinyCmdlineWidthOpts
+---@field value? string|integer Width: "60%" = fraction of editor columns, integer = absolute columns
+---@field min? integer Minimum width in columns
+---@field max? integer Maximum width in columns
+
 ---@class TinyCmdlinePositionConfig
 ---@field x string|integer Horizontal position: "50%" = center, integer = absolute columns from left
 ---@field y string|integer Vertical position: "50%" = center, integer = absolute rows from top
 
+---@class TinyCmdlinePositionOpts
+---@field x? string|integer Horizontal position: "50%" = center, integer = absolute columns from left
+---@field y? string|integer Vertical position: "50%" = center, integer = absolute rows from top
+
 ---@class TinyCmdlineTitleFormat
----@field type string|string[]|nil getcmdtype() value(s) to match; nil = any
----@field pattern string|string[]|nil Lua pattern(s) matched against getcmdline(); nil = always
+---@field type? string|string[] getcmdtype() value(s) to match; nil = any
+---@field pattern? string|string[] Lua pattern(s) matched against getcmdline(); nil = always
 ---@field title string Title text to display (include leading/trailing spaces as desired)
 
 ---@class TinyCmdlineTitleConfig
@@ -53,14 +62,30 @@ end
 ---@field pos "left"|"center"|"right"
 ---@field formats TinyCmdlineTitleFormat[] Evaluated in order; first match wins
 
+---@class TinyCmdlineTitleOpts
+---@field enabled? boolean
+---@field pos? "left"|"center"|"right"
+---@field formats? TinyCmdlineTitleFormat[] Evaluated in order; first match wins
+
 ---@class TinyCmdlineConfig
 ---@field width TinyCmdlineWidthConfig
 ---@field position TinyCmdlinePositionConfig
----@field border string|nil nil = inherit vim.o.winborder at setup() time
+---@field border string|string[]|nil nil = inherit vim.o.winborder at setup() time
 ---@field menu_col_offset integer Completion menu offset from the window's left inner edge
 ---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field title TinyCmdlineTitleConfig
----@field on_reposition fun()|nil Called after every reposition
+---@field on_reposition? fun() Called after every reposition
+
+---@class TinyCmdlineOpts
+---@field width? TinyCmdlineWidthOpts
+---@field position? TinyCmdlinePositionOpts
+---@field border? string|string[] nil = inherit vim.o.winborder at setup() time
+---@field menu_col_offset? integer Completion menu offset from the window's left inner edge
+---@field native_types? string[] Types shown at the bottom instead of centered (e.g. "/", "?")
+---@field title? TinyCmdlineTitleOpts
+---@field on_reposition? fun() Called after every reposition
+
+---@type TinyCmdlineConfig
 M.config = {
   width = {
     value = "60%",
@@ -94,9 +119,13 @@ M.config = {
 }
 
 -- "60%" -> fraction of available; integer -> absolute
+---@param value string|integer
+---@param available integer
+---@return integer
 local function parse_dimension(value, available)
   if type(value) == "string" then
-    return math.floor(available * tonumber(value:match("^(%d+)%%$")) / 100)
+    local pct = tonumber(value:match("^(%d+)%%$")) or 0
+    return math.floor(available * pct / 100)
   end
   return math.floor(value)
 end
@@ -117,11 +146,19 @@ local function geometry(content_height)
   return width, row, col, b
 end
 
-local original_ui_cmdline_pos = nil ---@type table|nil
-local cmd_win_saved = nil ---@type table|nil
-local ui2 = nil ---@type table|nil
-local applied_title = nil ---@type string|nil
-local frame_win = nil ---@type integer|nil
+---@class TinyCmdlineSavedWin
+---@field win integer
+---@field cfg vim.api.keyset.win_config
+---@field winhighlight string
+
+---@class TinyCmdlineUi2
+---@field wins? { cmd?: integer, dialog?: integer, msg?: integer, pager?: integer }
+
+local original_ui_cmdline_pos = nil ---@type integer[]?
+local cmd_win_saved = nil ---@type TinyCmdlineSavedWin?
+local ui2 = nil ---@type TinyCmdlineUi2?
+local applied_title = nil ---@type string?
+local frame_win = nil ---@type integer?
 
 local WINHIGHLIGHT =
   "Normal:TinyCmdlineNormal,FloatBorder:TinyCmdlineBorder,FloatTitle:TinyCmdlineTitle"
@@ -146,6 +183,9 @@ local function set_winhighlight(win, value)
   end)
 end
 
+---@param filter string|string[]|nil
+---@param t string
+---@return boolean
 local function type_matches(filter, t)
   if filter == nil then
     return true
@@ -196,6 +236,7 @@ local function set_cmdheight_0()
   end)
 end
 
+---@return TinyCmdlineUi2?
 local function get_ui2()
   if not ui2 then
     local ok, mod = pcall(require, "vim._core.ui2")
@@ -207,6 +248,7 @@ local function get_ui2()
   return ui2
 end
 
+---@return integer?
 local function get_cmd_win()
   local mod = get_ui2()
   local win = mod and mod.wins and mod.wins.cmd
@@ -363,10 +405,14 @@ end
 --- Whether cmdline_* functions have been monkey patched.
 ---@type boolean
 local wrapped = false
+---@type fun(...: any): any
 local orig_cmdline_hide = function(...) end
+---@type fun(...: any): any
 local orig_cmdline_show = function(...) end
 
 --- Shows styled cmdline if requested and manage ui2/tiny state.
+---@param ... any
+---@return any
 local function tiny_cmdline_show(...)
   if not is_styled() then
     -- Before orig_cmdline_show, so ui2 sizes the window at its own width; also covers a native
@@ -393,6 +439,8 @@ local function tiny_cmdline_show(...)
 end
 
 --- Restores ui2 state if needed and runs the ui2 cmdline_hide.
+---@param ... any
+---@return any
 local function tiny_cmdline_hide(...)
   local cmdline = require("vim._core.ui2.cmdline")
   local r = orig_cmdline_hide(...)
@@ -431,7 +479,7 @@ local function wrap_and_reposition()
   reposition()
 end
 
----@param opts TinyCmdlineConfig?
+---@param opts? TinyCmdlineOpts
 function M.setup(opts)
   if M._initialized then
     return
