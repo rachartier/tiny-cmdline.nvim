@@ -196,7 +196,7 @@ local function set_cmdheight_0()
   end)
 end
 
-local function get_cmd_win()
+local function get_ui2()
   if not ui2 then
     local ok, mod = pcall(require, "vim._core.ui2")
     if not ok then
@@ -204,8 +204,25 @@ local function get_cmd_win()
     end
     ui2 = mod
   end
-  local win = ui2.wins and ui2.wins.cmd
+  return ui2
+end
+
+local function get_cmd_win()
+  local mod = get_ui2()
+  local win = mod and mod.wins and mod.wins.cmd
   return (win and vim.api.nvim_win_is_valid(win)) and win or nil
+end
+
+--- Whether ui2's dialog window is currently visible (e.g. confirm prompt, expanded message, wildlist).
+---
+---@return boolean
+local function is_dialog_open()
+  local mod = get_ui2()
+  local win = mod and mod.wins and mod.wins.dialog
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return false
+  end
+  return not vim.api.nvim_win_get_config(win).hide
 end
 
 --- Whether the tiny cmdline should be used.
@@ -213,7 +230,11 @@ end
 ---@return boolean
 local function is_styled()
   local t = vim.fn.getcmdtype()
-  return t ~= "" and not vim.tbl_contains(M.config.native_types, t)
+  -- "-" is confirm()/insert/append/substitute prompts paired with ui2's bottom dialog
+  return t ~= ""
+    and t ~= "-"
+    and not vim.tbl_contains(M.config.native_types, t)
+    and not is_dialog_open()
 end
 
 --- Snapshots ui2's own window state once per styled cmdline so restore() can hand it back untouched.
@@ -357,6 +378,11 @@ local function tiny_cmdline_show(...)
   -- reposition() snapshots after orig_cmdline_show, so it sees ui2's update to this event (e.g.,
   -- border).
   local r = orig_cmdline_show(...)
+  -- orig_cmdline_show can open ui2's dialog (e.g. expanded message before a prompt)
+  if not is_styled() then
+    restore()
+    return r
+  end
   -- search types need cmdheight=1 for stable IncSearch rendering
   local t = vim.fn.getcmdtype()
   if ui2_bumps_cmdheight and t ~= "/" and t ~= "?" then
