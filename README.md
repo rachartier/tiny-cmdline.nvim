@@ -144,6 +144,10 @@ require("tiny-cmdline").setup({
     -- "/" and "?" (search) are kept native by default
     native_types = { "/", "?" },
 
+    -- Keep dialog-backed prompts (confirm, wildlist, etc.) at the bottom
+    -- Set to false if you reposition ui2's dialog window
+    native_dialogs = true,
+
     -- Dynamic popup title (rendered on the floating border)
     -- Disabled by default; set enabled = true to opt in
     -- Has no effect when border = "none" or when the cmdline is rendered via native_types
