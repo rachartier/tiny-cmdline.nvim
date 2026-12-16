@@ -73,6 +73,7 @@ end
 ---@field border string|string[]|nil nil = inherit vim.o.winborder at setup() time
 ---@field menu_col_offset integer Completion menu offset from the window's left inner edge
 ---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
+---@field native_dialogs boolean Keep dialog-backed prompts at the bottom
 ---@field title TinyCmdlineTitleConfig
 ---@field on_reposition? fun() Called after every reposition
 
@@ -82,6 +83,7 @@ end
 ---@field border? string|string[] nil = inherit vim.o.winborder at setup() time
 ---@field menu_col_offset? integer Completion menu offset from the window's left inner edge
 ---@field native_types? string[] Types shown at the bottom instead of centered (e.g. "/", "?")
+---@field native_dialogs? boolean Keep dialog-backed prompts at the bottom
 ---@field title? TinyCmdlineTitleOpts
 ---@field on_reposition? fun() Called after every reposition
 
@@ -99,6 +101,7 @@ M.config = {
   border = nil,
   menu_col_offset = 3,
   native_types = { "/", "?" },
+  native_dialogs = true,
   title = {
     enabled = false,
     pos = "center",
@@ -272,11 +275,14 @@ end
 ---@return boolean
 local function is_styled()
   local t = vim.fn.getcmdtype()
+  if t == "" or vim.tbl_contains(M.config.native_types, t) then
+    return false
+  end
   -- "-" is confirm()/insert/append/substitute prompts paired with ui2's bottom dialog
-  return t ~= ""
-    and t ~= "-"
-    and not vim.tbl_contains(M.config.native_types, t)
-    and not is_dialog_open()
+  if M.config.native_dialogs and (t == "-" or is_dialog_open()) then
+    return false
+  end
+  return true
 end
 
 --- Snapshots ui2's own window state once per styled cmdline so restore() can hand it back untouched.
