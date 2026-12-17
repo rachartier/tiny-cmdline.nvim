@@ -55,7 +55,7 @@ end
 ---@class TinyCmdlineTitleFormat
 ---@field type? string|string[] getcmdtype() value(s) to match; nil = any
 ---@field pattern? string|string[] Lua pattern(s) matched against getcmdline(); nil = always
----@field title string Title text to display (include leading/trailing spaces as desired)
+---@field title? string Title text to display (include leading/trailing spaces as desired); may be omitted for symbol-only formats
 ---@field symbol? string|fun(cmdline: string, cmdtype: string): string?, string? Shown instead of the cmdline type character (with `replace_prompt = true`); a function may also return a highlight group
 ---@field symbol_hl? string Highlight group for `symbol` (default TinyCmdlineSymbol)
 
@@ -491,19 +491,28 @@ local function tiny_cmdline_show(content, pos, firstc, ...)
   end
 
   -- replace_prompt: keep the type character (ui2 only highlights a line starting with ":" as
-  -- Vimscript) plus a space, and draw the symbol over them; ui2 measures the prompt itself, so the
-  -- cursor stays right, and a 2-cell symbol covers the space.
+  -- Vimscript), pad it with spaces to the symbol's display width (at least one), and draw the
+  -- symbol over them; ui2 measures the prompt itself, so the cursor stays right for any width.
   local symbol, symbol_hl
   if #firstc == 1 then
     symbol, symbol_hl = compute_symbol()
   end
+  local prompt = firstc
+  if symbol then
+    prompt = firstc .. (" "):rep(math.max(1, vim.fn.strdisplaywidth(symbol) - 1))
+  end
 
   -- reposition() snapshots after orig_cmdline_show, so it sees ui2's update to this event (e.g.,
   -- border).
-  local r = orig_cmdline_show(content, pos, symbol and (firstc .. " ") or firstc, ...)
+  local r = orig_cmdline_show(content, pos, prompt, ...)
   -- orig_cmdline_show can open ui2's dialog (e.g. expanded message before a prompt)
   if not is_styled() then
     restore()
+    if symbol then
+      -- restore() cleared the symbol; redraw with the plain type character so the padded prompt
+      -- doesn't stay in the native cmdline.
+      r = orig_cmdline_show(content, pos, firstc, ...)
+    end
     return r
   end
   -- search types need cmdheight=1 for stable IncSearch rendering

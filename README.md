@@ -196,7 +196,7 @@ require("tiny-cmdline").setup({
 })
 ```
 
-The type character stays in the buffer under the symbol, so `:` lines keep ui2's Vimscript highlighting. Symbols one or two cells wide both fit.
+The type character stays in the buffer under the symbol, so `:` lines keep ui2's Vimscript highlighting. The prompt is padded to the symbol's display width, so symbols of any width fit (e.g. a two-cell icon, or text such as `"lua "`).
 
 ## Highlight Groups
 
@@ -239,7 +239,7 @@ On Neovim 0.12, tiny-cmdline itself listens to this event to move an open wildme
 
 tiny-cmdline hooks into Neovim's internal `vim._core.ui2` system, which manages the floating cmdline window introduced in Neovim 0.12. It wraps ui2's `cmdline_show` and `cmdline_hide` handlers: on every show it repositions that window to the center of the editor, and once the last cmdline level is hidden it restores ui2's original window state so that post-command messages still render correctly at the bottom. Nested cmdlines (e.g. `<C-r>=`) and cmdline blocks (e.g. `:function`) keep the centered window until they are fully closed.
 
-With `replace_prompt`, the cmdline is passed to ui2 with its type character followed by a space (`": "`), and the matching format's symbol is drawn over them with an overlay extmark. The `:` stays in the buffer, because ui2 only highlights a line starting with `:` as Vimscript, and ui2 measures the prompt itself, so the cursor stays aligned.
+With `replace_prompt`, the cmdline is passed to ui2 with its type character padded with spaces to the symbol's display width (at least one, e.g. `": "`), and the matching format's symbol is drawn over them with an overlay extmark. The `:` stays in the buffer, because ui2 only highlights a line starting with `:` as Vimscript, and ui2 measures the prompt itself, so the cursor stays aligned.
 
 Cmdline types listed in `native_types` (search by default) are left to ui2, which renders them at the bottom at full width, preserving the native search experience.
 
@@ -272,7 +272,7 @@ require("tiny-cmdline").setup({
 - **Cmdline stays at the bottom**: Ensure `vim.o.cmdheight = 0` is set before the plugin initializes (use `init` in lazy.nvim, or set it early in your config).
 - **Completion menu misaligned**: Tune `menu_col_offset` to match your border/padding.
 - **Border doesn't match the rest of Neovim**: Leave `border = nil` to inherit `vim.o.winborder`.
-- **Gap after the `replace_prompt` symbol**: a space is reserved after the type character so that two-cell icons fit; one-cell symbols such as `>` leave it visible as a gap.
+- **Gap after the `replace_prompt` symbol**: at least one space is reserved after the type character, so the prompt is always two cells or wider; one-cell symbols such as `>` leave that space visible as a gap.
 - **Search feels different**: `/` and `?` are in `native_types` by default and rendered at the bottom; remove them from that list to also center them.
 - **Pending keys not shown** (e.g. `d3`, `c3`, `y3`): either move it to statusline with `vim.o.showcmdloc = "statusline"`, or just show cmdline at the bottom. If you do choose statusline just remember to put the `%S` item into your statusline configuration.
 - **Macro recording indicator not shown** (`recording @a`): either add the `vim.fn.reg_recording()` in your statusline configuration, or just show cmdline at the bottom.
