@@ -358,12 +358,10 @@ local function place_dialog()
   local room_above = g.row - g.b * 2
   local below_row = g.row + g.h + g.b * 2
   local room_below = vim.o.lines - vim.o.cmdheight - below_row - g.b * 2
-  local above = room_above >= 1
-  if not above and room_below < 1 then
+  if room_above < 1 and room_below < 1 then
     restore_dialog() -- no room on either side; leave it where ui2 puts it
     return
   end
-  local room = above and room_above or room_below
   if not (dialog_saved and dialog_saved.win == win) then
     dialog_saved = {
       win = win,
@@ -379,20 +377,25 @@ local function place_dialog()
       winhighlight = vim.wo[win].winhighlight,
     }
   end
+  -- Width first, so the height is measured with lines wrapped at that width.
+  pcall(vim.api.nvim_win_set_config, win, { width = g.width })
+  local text_ok, text = pcall(vim.api.nvim_win_text_height, win, {})
+  local height = text_ok and text.all or vim.api.nvim_win_get_height(win)
+  -- Above unless the text only fits (or fits better) below, e.g. a long prompt in a short window.
+  local above = room_above >= 1 and (room_above >= height or room_above >= room_below)
+  local room = above and room_above or room_below
   -- above: the dialog (with its border) ends at the frame's top edge; below: it starts at the
-  -- frame's bottom edge. Width first, so the height is measured with lines wrapped at that width.
+  -- frame's bottom edge.
   pcall(vim.api.nvim_win_set_config, win, {
     relative = "editor",
     anchor = above and "SW" or "NW",
     row = above and g.row or below_row,
     col = g.col,
     width = g.width,
+    height = math.max(1, math.min(height, room)),
     border = g.b > 0 and M.config.border or "none",
     zindex = FRAME_ZINDEX,
   })
-  local text_ok, text = pcall(vim.api.nvim_win_text_height, win, { max_height = room })
-  local height = text_ok and text.all or vim.api.nvim_win_get_height(win)
-  pcall(vim.api.nvim_win_set_config, win, { height = math.max(1, math.min(height, room)) })
   local hl = (dialog_saved.winhighlight ~= "" and dialog_saved.winhighlight .. "," or "")
     .. WINHIGHLIGHT
   if vim.wo[win].winhighlight ~= hl then
