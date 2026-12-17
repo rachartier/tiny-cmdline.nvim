@@ -168,6 +168,8 @@ local frame_win = nil ---@type integer?
 local dialog_saved = nil ---@type TinyCmdlineSavedWin?
 ---@type { row: integer, col: integer, width: integer, h: integer, b: integer }?
 local last_geometry = nil
+---@type (fun(tgt?: string, ...: any): any)?
+local orig_set_pos = nil
 
 local WINHIGHLIGHT =
   "Normal:TinyCmdlineNormal,FloatBorder:TinyCmdlineBorder,FloatTitle:TinyCmdlineTitle"
@@ -359,7 +361,12 @@ local function place_dialog()
   local below_row = g.row + g.h + g.b * 2
   local room_below = vim.o.lines - vim.o.cmdheight - below_row - g.b * 2
   if room_above < 1 and room_below < 1 then
-    restore_dialog() -- no room on either side; leave it where ui2 puts it
+    if dialog_saved then
+      restore_dialog() -- no room on either side; leave it where ui2 puts it
+      if orig_set_pos then
+        pcall(orig_set_pos, "dialog")
+      end
+    end
     return
   end
   if not (dialog_saved and dialog_saved.win == win) then
@@ -371,7 +378,8 @@ local function place_dialog()
         col = current.col,
         row = current.row,
         width = current.width,
-        border = current.border,
+        height = current.height,
+        border = current.border or "none",
         zindex = current.zindex,
       },
       winhighlight = vim.wo[win].winhighlight,
@@ -379,7 +387,8 @@ local function place_dialog()
   end
   -- Width first, so the height is measured with lines wrapped at that width.
   pcall(vim.api.nvim_win_set_config, win, { width = g.width })
-  local text_ok, text = pcall(vim.api.nvim_win_text_height, win, {})
+  local max_room = math.max(room_above, room_below)
+  local text_ok, text = pcall(vim.api.nvim_win_text_height, win, { max_height = max_room })
   local height = text_ok and text.all or vim.api.nvim_win_get_height(win)
   -- Above unless the text only fits (or fits better) below, e.g. a long prompt in a short window.
   local above = room_above >= 1 and (room_above >= height or room_above >= room_below)
@@ -580,9 +589,10 @@ local function wrap_cmdline_fns()
   -- ui2 re-places the dialog whenever its content changes; put it back above the cmdline
   local msgs_ok, msgs = pcall(require, "vim._core.ui2.messages")
   if msgs_ok and type(msgs.set_pos) == "function" then
-    local orig_set_pos = msgs.set_pos
+    local orig = msgs.set_pos
+    orig_set_pos = orig
     msgs.set_pos = function(tgt, ...)
-      local r = orig_set_pos(tgt, ...)
+      local r = orig(tgt, ...)
       if (tgt == nil or tgt == "dialog") and cmd_win_saved then
         place_dialog()
       end
