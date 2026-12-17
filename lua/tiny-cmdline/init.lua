@@ -74,6 +74,7 @@ end
 ---@field menu_col_offset integer Completion menu offset from the window's left inner edge
 ---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field native_dialogs boolean Keep dialog-backed prompts at the bottom
+---@field stack_dialog boolean With native_dialogs = false, place ui2's dialog window directly above the cmdline
 ---@field title TinyCmdlineTitleConfig
 ---@field on_reposition? fun() Called after every reposition
 
@@ -84,6 +85,7 @@ end
 ---@field menu_col_offset? integer Completion menu offset from the window's left inner edge
 ---@field native_types? string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field native_dialogs? boolean Keep dialog-backed prompts at the bottom
+---@field stack_dialog? boolean With native_dialogs = false, place ui2's dialog window directly above the cmdline
 ---@field title? TinyCmdlineTitleOpts
 ---@field on_reposition? fun() Called after every reposition
 
@@ -102,6 +104,7 @@ M.config = {
   menu_col_offset = 3,
   native_types = { "/", "?" },
   native_dialogs = true,
+  stack_dialog = false,
   title = {
     enabled = false,
     pos = "center",
@@ -162,6 +165,9 @@ local cmd_win_saved = nil ---@type TinyCmdlineSavedWin?
 local ui2 = nil ---@type TinyCmdlineUi2?
 local applied_title = nil ---@type string?
 local frame_win = nil ---@type integer?
+local dialog_saved = nil ---@type TinyCmdlineSavedWin?
+---@type { row: integer, col: integer, width: integer, b: integer }?
+local last_geometry = nil
 
 local WINHIGHLIGHT =
   "Normal:TinyCmdlineNormal,FloatBorder:TinyCmdlineBorder,FloatTitle:TinyCmdlineTitle"
@@ -327,9 +333,80 @@ local function close_frame()
   frame_win = nil
 end
 
+---@return integer?
+local function get_dialog_win()
+  local mod = get_ui2()
+  local win = mod and mod.wins and mod.wins.dialog
+  return (win and vim.api.nvim_win_is_valid(win)) and win or nil
+end
+
+--- Places ui2's dialog window (confirm() message, inputlist() items, ...) directly above the
+--- cmdline frame, in the same style. No-op unless stack_dialog is set and the dialog is shown.
+local function place_dialog()
+  if M.config.native_dialogs or not M.config.stack_dialog or not last_geometry then
+    return
+  end
+  local win = get_dialog_win()
+  if not win then
+    return
+  end
+  local current = vim.api.nvim_win_get_config(win)
+  if current.hide then
+    return
+  end
+  if not (dialog_saved and dialog_saved.win == win) then
+    dialog_saved = {
+      win = win,
+      cfg = {
+        relative = current.relative,
+        anchor = current.anchor,
+        col = current.col,
+        row = current.row,
+        width = current.width,
+        border = current.border,
+        zindex = current.zindex,
+      },
+      winhighlight = vim.wo[win].winhighlight,
+    }
+  end
+  local g = last_geometry
+  -- the frame's top edge is at g.row; the dialog (with its border) ends there
+  pcall(vim.api.nvim_win_set_config, win, {
+    relative = "editor",
+    anchor = "SW",
+    row = g.row,
+    col = g.col,
+    width = g.width,
+    height = math.max(1, math.min(vim.api.nvim_win_get_height(win), g.row - g.b * 2)),
+    border = g.b > 0 and M.config.border or "none",
+    zindex = FRAME_ZINDEX,
+  })
+  local hl = (dialog_saved.winhighlight ~= "" and dialog_saved.winhighlight .. "," or "") .. WINHIGHLIGHT
+  if vim.wo[win].winhighlight ~= hl then
+    pcall(set_winhighlight, win, hl)
+  end
+  -- confirm()/inputlist() block on input; nothing else would repaint the moved window
+  pcall(vim.api.nvim__redraw, { win = win, valid = false, flush = true })
+end
+
+local function restore_dialog()
+  local saved = dialog_saved
+  if not saved then
+    return
+  end
+  dialog_saved = nil
+  if get_dialog_win() ~= saved.win then
+    return -- ui2 replaced the window; a new one already has ui2's state
+  end
+  pcall(vim.api.nvim_win_set_config, saved.win, saved.cfg)
+  pcall(set_winhighlight, saved.win, saved.winhighlight)
+end
+
 -- Undoes everything reposition() changed, so native types and post-command messages get ui2's window.
 local function restore()
   applied_title = nil
+  last_geometry = nil
+  restore_dialog()
   close_frame()
   vim.g.ui_cmdline_pos = original_ui_cmdline_pos
   local saved = cmd_win_saved
@@ -402,6 +479,8 @@ local function reposition()
     end
     applied_title = title
   end
+  last_geometry = { row = row, col = col, width = width, b = b }
+  place_dialog()
   vim.g.ui_cmdline_pos = { row + content_height + b * 2, col + b + M.config.menu_col_offset } -- blink.cmp / nvim-cmp anchor
   if moved then
     vim.api.nvim_exec_autocmds("User", { pattern = "TinyCmdlineMoved" })
@@ -477,6 +556,19 @@ local function wrap_cmdline_fns()
 
   cmdline.cmdline_show = tiny_cmdline_show
   cmdline.cmdline_hide = tiny_cmdline_hide
+
+  -- ui2 re-places the dialog whenever its content changes; put it back above the cmdline
+  local msgs_ok, msgs = pcall(require, "vim._core.ui2.messages")
+  if msgs_ok and type(msgs.set_pos) == "function" then
+    local orig_set_pos = msgs.set_pos
+    msgs.set_pos = function(tgt, ...)
+      local r = orig_set_pos(tgt, ...)
+      if (tgt == nil or tgt == "dialog") and cmd_win_saved then
+        place_dialog()
+      end
+      return r
+    end
+  end
   wrapped = true
 end
 

@@ -145,8 +145,13 @@ require("tiny-cmdline").setup({
     native_types = { "/", "?" },
 
     -- Keep dialog-backed prompts (confirm, wildlist, etc.) at the bottom
-    -- Set to false if you reposition ui2's dialog window
+    -- Set to false to center them too (see stack_dialog)
     native_dialogs = true,
+
+    -- With native_dialogs = false, move ui2's dialog window (the confirm() message,
+    -- inputlist() items, ...) directly above the floating cmdline, in the same style.
+    -- Otherwise the dialog stays at the bottom while its prompt is centered.
+    stack_dialog = false,
 
     -- Dynamic popup title (rendered on the floating border)
     -- Disabled by default; set enabled = true to opt in
@@ -203,6 +208,8 @@ On Neovim 0.12, tiny-cmdline itself listens to this event to move an open wildme
 
 tiny-cmdline hooks into Neovim's internal `vim._core.ui2` system, which manages the floating cmdline window introduced in Neovim 0.12. It wraps ui2's `cmdline_show` and `cmdline_hide` handlers: on every show it repositions that window to the center of the editor, and once the last cmdline level is hidden it restores ui2's original window state so that post-command messages still render correctly at the bottom. Nested cmdlines (e.g. `<C-r>=`) and cmdline blocks (e.g. `:function`) keep the centered window until they are fully closed.
 
+Prompts backed by ui2's dialog window (`confirm()`, `inputlist()`, `:s///c`, ...) stay at the bottom while `native_dialogs = true`. With `native_dialogs = false` the prompt line is centered like any other cmdline, and `stack_dialog = true` also moves the dialog window (the question, list items, ...) directly above it, with the same width, border and highlights. tiny-cmdline also wraps ui2's message `set_pos` handler for this, because ui2 repositions the dialog whenever its content changes. The dialog window's original state is restored together with the cmdline window's.
+
 Cmdline types listed in `native_types` (search by default) are left to ui2, which renders them at the bottom at full width, preserving the native search experience.
 
 The window position is also updated on `VimResized` and `TabEnter` to stay correctly centered after layout changes.
@@ -234,6 +241,7 @@ require("tiny-cmdline").setup({
 - **Cmdline stays at the bottom**: Ensure `vim.o.cmdheight = 0` is set before the plugin initializes (use `init` in lazy.nvim, or set it early in your config).
 - **Completion menu misaligned**: Tune `menu_col_offset` to match your border/padding.
 - **Border doesn't match the rest of Neovim**: Leave `border = nil` to inherit `vim.o.winborder`.
+- **confirm() question at the bottom, prompt centered**: with `native_dialogs = false`, set `stack_dialog = true` to move the question above the cmdline.
 - **Search feels different**: `/` and `?` are in `native_types` by default and rendered at the bottom; remove them from that list to also center them.
 - **Pending keys not shown** (e.g. `d3`, `c3`, `y3`): either move it to statusline with `vim.o.showcmdloc = "statusline"`, or just show cmdline at the bottom. If you do choose statusline just remember to put the `%S` item into your statusline configuration.
 - **Macro recording indicator not shown** (`recording @a`): either add the `vim.fn.reg_recording()` in your statusline configuration, or just show cmdline at the bottom.
