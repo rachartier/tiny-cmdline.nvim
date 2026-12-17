@@ -55,7 +55,9 @@ end
 ---@class TinyCmdlineTitleFormat
 ---@field type? string|string[] getcmdtype() value(s) to match; nil = any
 ---@field pattern? string|string[] Lua pattern(s) matched against getcmdline(); nil = always
----@field title string Title text to display (include leading/trailing spaces as desired)
+---@field title? string Title text to display (include leading/trailing spaces as desired); may be omitted for symbol-only formats
+---@field symbol? string|fun(cmdline: string, cmdtype: string): string?, string? Shown instead of the cmdline type character (with `replace_prompt = true`); a function may also return a highlight group
+---@field symbol_hl? string Highlight group for `symbol` (default TinyCmdlineSymbol)
 
 ---@class TinyCmdlineTitleConfig
 ---@field enabled boolean
@@ -75,6 +77,7 @@ end
 ---@field native_types string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field native_dialogs boolean Keep dialog-backed prompts at the bottom
 ---@field title TinyCmdlineTitleConfig
+---@field replace_prompt boolean Show the matching title format's `symbol` instead of the cmdline type character
 ---@field on_reposition? fun() Called after every reposition
 
 ---@class TinyCmdlineOpts
@@ -85,6 +88,7 @@ end
 ---@field native_types? string[] Types shown at the bottom instead of centered (e.g. "/", "?")
 ---@field native_dialogs? boolean Keep dialog-backed prompts at the bottom
 ---@field title? TinyCmdlineTitleOpts
+---@field replace_prompt? boolean Show the matching title format's `symbol` instead of the cmdline type character
 ---@field on_reposition? fun() Called after every reposition
 
 ---@type TinyCmdlineConfig
@@ -118,6 +122,7 @@ M.config = {
       {                                         title = " CmdLine " },
     },
   },
+  replace_prompt = false,
   on_reposition = nil,
 }
 
@@ -156,6 +161,7 @@ end
 
 ---@class TinyCmdlineUi2
 ---@field wins? { cmd?: integer, dialog?: integer, msg?: integer, pager?: integer }
+---@field bufs? { cmd?: integer, dialog?: integer, msg?: integer, pager?: integer }
 
 local original_ui_cmdline_pos = nil ---@type integer[]?
 local cmd_win_saved = nil ---@type TinyCmdlineSavedWin?
@@ -199,30 +205,61 @@ local function type_matches(filter, t)
   return vim.tbl_contains(filter, t)
 end
 
----@return string|nil
-local function compute_title()
-  local cfg = M.config.title
-  if not cfg or not cfg.enabled or vim.fn.getcmdtype() == "" then
+--- First title format matching the current cmdline type and text.
+---@return TinyCmdlineTitleFormat|nil
+local function match_format()
+  local t = vim.fn.getcmdtype()
+  if t == "" then
     return nil
   end
   local cmdline = vim.fn.getcmdline() or ""
-  for _, fmt in ipairs(cfg.formats or {}) do
-    if type_matches(fmt.type, vim.fn.getcmdtype()) then
+  for _, fmt in ipairs(M.config.title and M.config.title.formats or {}) do
+    if type_matches(fmt.type, t) then
       local patterns = fmt.pattern
       if patterns == nil then
-        return fmt.title
+        return fmt
       end
       if type(patterns) == "string" then
         patterns = { patterns }
       end
       for _, p in ipairs(patterns) do
         if cmdline:match(p) then
-          return fmt.title
+          return fmt
         end
       end
     end
   end
   return nil
+end
+
+---@return string|nil
+local function compute_title()
+  local cfg = M.config.title
+  if not cfg or not cfg.enabled then
+    return nil
+  end
+  local fmt = match_format()
+  return fmt and fmt.title
+end
+
+---@return string|nil symbol, string|nil hl
+local function compute_symbol()
+  if not M.config.replace_prompt then
+    return nil
+  end
+  local fmt = match_format()
+  local symbol, hl = fmt and fmt.symbol, fmt and fmt.symbol_hl
+  if type(symbol) == "function" then
+    local ok, sym, h = pcall(symbol, vim.fn.getcmdline() or "", vim.fn.getcmdtype())
+    if not ok then
+      return nil
+    end
+    symbol, hl = sym, h or hl
+  end
+  if type(symbol) ~= "string" or symbol == "" then
+    return nil
+  end
+  return symbol, hl or "TinyCmdlineSymbol"
 end
 
 -- Before nvim 0.13 (neovim#42960), ui2 raises 'cmdheight' to fit the cmdline.
@@ -256,6 +293,28 @@ local function get_cmd_win()
   local mod = get_ui2()
   local win = mod and mod.wins and mod.wins.cmd
   return (win and vim.api.nvim_win_is_valid(win)) and win or nil
+end
+
+local SYMBOL_NS = vim.api.nvim_create_namespace("tiny-cmdline.symbol")
+
+--- Draws `symbol` over the first cell of the cmdline (nil clears it).
+---@param symbol string|nil
+---@param hl string|nil
+local function set_symbol(symbol, hl)
+  local mod = get_ui2()
+  local buf = mod and mod.bufs and mod.bufs.cmd
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  vim.api.nvim_buf_clear_namespace(buf, SYMBOL_NS, 0, -1)
+  if symbol then
+    local ok, cmdline = pcall(require, "vim._core.ui2.cmdline")
+    pcall(vim.api.nvim_buf_set_extmark, buf, SYMBOL_NS, ok and cmdline.srow or 0, 0, {
+      virt_text = { { symbol, hl } },
+      virt_text_pos = "overlay",
+      priority = 300,
+    })
+  end
 end
 
 --- Whether ui2's dialog window is currently visible (e.g. confirm prompt, expanded message, wildlist).
@@ -330,6 +389,7 @@ end
 -- Undoes everything reposition() changed, so native types and post-command messages get ui2's window.
 local function restore()
   applied_title = nil
+  set_symbol(nil)
   close_frame()
   vim.g.ui_cmdline_pos = original_ui_cmdline_pos
   local saved = cmd_win_saved
@@ -417,22 +477,42 @@ local orig_cmdline_hide = function(...) end
 local orig_cmdline_show = function(...) end
 
 --- Shows styled cmdline if requested and manage ui2/tiny state.
+---@param content any
+---@param pos integer
+---@param firstc string
 ---@param ... any
 ---@return any
-local function tiny_cmdline_show(...)
+local function tiny_cmdline_show(content, pos, firstc, ...)
   if not is_styled() then
     -- Before orig_cmdline_show, so ui2 sizes the window at its own width; also covers a native
     -- cmdline nested in a styled one, which gets no cmdline_hide in between.
     restore()
-    return orig_cmdline_show(...)
+    return orig_cmdline_show(content, pos, firstc, ...)
+  end
+
+  -- replace_prompt: keep the type character (ui2 only highlights a line starting with ":" as
+  -- Vimscript), pad it with spaces to the symbol's display width (at least one), and draw the
+  -- symbol over them; ui2 measures the prompt itself, so the cursor stays right for any width.
+  local symbol, symbol_hl
+  if #firstc == 1 then
+    symbol, symbol_hl = compute_symbol()
+  end
+  local prompt = firstc
+  if symbol then
+    prompt = firstc .. (" "):rep(math.max(1, vim.fn.strdisplaywidth(symbol) - 1))
   end
 
   -- reposition() snapshots after orig_cmdline_show, so it sees ui2's update to this event (e.g.,
   -- border).
-  local r = orig_cmdline_show(...)
+  local r = orig_cmdline_show(content, pos, prompt, ...)
   -- orig_cmdline_show can open ui2's dialog (e.g. expanded message before a prompt)
   if not is_styled() then
     restore()
+    if symbol then
+      -- restore() cleared the symbol; redraw with the plain type character so the padded prompt
+      -- doesn't stay in the native cmdline.
+      r = orig_cmdline_show(content, pos, firstc, ...)
+    end
     return r
   end
   -- search types need cmdheight=1 for stable IncSearch rendering
@@ -441,6 +521,7 @@ local function tiny_cmdline_show(...)
     set_cmdheight_0()
   end
   reposition()
+  set_symbol(symbol, symbol_hl)
   return r
 end
 
@@ -500,6 +581,7 @@ function M.setup(opts)
   vim.api.nvim_set_hl(0, "TinyCmdlineNormal", { link = "MsgArea", default = true })
   vim.api.nvim_set_hl(0, "TinyCmdlineBorder", { link = "FloatBorder", default = true })
   vim.api.nvim_set_hl(0, "TinyCmdlineTitle", { link = "FloatTitle", default = true })
+  vim.api.nvim_set_hl(0, "TinyCmdlineSymbol", { link = "TinyCmdlineTitle", default = true })
 
   original_ui_cmdline_pos = vim.g.ui_cmdline_pos
   cmd_win_saved = nil
