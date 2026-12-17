@@ -12,6 +12,7 @@ A Neovim plugin that repositions the cmdline as a centered floating window, powe
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Configuration](#configuration)
+  - [Replacing the prompt character](#replacing-the-prompt-character)
 - [Highlight Groups](#highlight-groups)
 - [Events](#events)
 - [How It Works](#how-it-works)
@@ -159,7 +160,14 @@ require("tiny-cmdline").setup({
     title = {
         enabled = false,
         pos = "center",  -- "left" | "center" | "right"
+        -- formats = { ... }: ordered { type, pattern, title, symbol?, symbol_hl? } entries,
+        -- first match wins. Also supplies replace_prompt's symbol (see "Replacing the prompt
+        -- character"), even when the title itself is disabled.
     },
+
+    -- Show the matching title format's `symbol` instead of the cmdline type character (":" etc.)
+    -- See "Replacing the prompt character" below
+    replace_prompt = false,
 
     -- Optional callback invoked after every reposition
     on_reposition = nil,
@@ -168,6 +176,33 @@ require("tiny-cmdline").setup({
 
 </details>
 
+### Replacing the prompt character
+
+With `replace_prompt = true`, the first `title.formats` entry that matches the cmdline can show a `symbol` instead of the type character (`:`, `=`, ...). The formats are shared with the title, so the title doesn't have to be enabled. Entries without a `symbol` keep the normal character. A `symbol` is a string (`">"`, `"$"`, an icon), or a function `fun(cmdline, cmdtype): symbol, hl?`, which is handy for icon plugins:
+
+```lua
+local function ft_icon(ft)
+    return function()
+        return require("mini.icons").get("filetype", ft) -- icon, highlight group
+    end
+end
+
+require("tiny-cmdline").setup({
+    replace_prompt = true,
+    title = {
+        formats = {
+            { type = ":", pattern = { "^%s*lua%s+", "^%s*lua%s*=", "^%s*=" }, title = " Lua ", symbol = ft_icon("lua") },
+            { type = ":", pattern = "^%s*!",          title = " Shell ", symbol = ft_icon("sh") },
+            { type = ":", pattern = "^%s*he?l?p?%s+", title = " Help ",  symbol = ft_icon("help") },
+            { type = "=",                             title = " Expression ", symbol = "=" },
+            {                                         title = " CmdLine ", symbol = ">", symbol_hl = "DiagnosticSignInfo" },
+        },
+    },
+})
+```
+
+The type character stays in the buffer under the symbol, so `:` lines keep ui2's Vimscript highlighting. The prompt is padded to the symbol's display width, so symbols of any width fit (e.g. a two-cell icon, or text such as `"lua "`).
+
 ## Highlight Groups
 
 | Group | Default link | Description |
@@ -175,6 +210,7 @@ require("tiny-cmdline").setup({
 | `TinyCmdlineNormal` | `MsgArea` | Background of the cmdline window |
 | `TinyCmdlineBorder` | `FloatBorder` | Border of the cmdline window |
 | `TinyCmdlineTitle` | `FloatTitle` | Title shown on the border |
+| `TinyCmdlineSymbol` | `TinyCmdlineTitle` | `replace_prompt` symbol, unless a format sets `symbol_hl` |
 
 Override them in your colorscheme or config:
 
@@ -210,6 +246,8 @@ tiny-cmdline hooks into Neovim's internal `vim._core.ui2` system, which manages 
 
 Prompts backed by ui2's dialog window (`confirm()`, `inputlist()`, `:s///c`, ...) stay at the bottom while `native_dialogs = true`. With `native_dialogs = false` the prompt line is centered like any other cmdline, and `stack_dialog = true` also moves the dialog window (the question, list items, ...) directly above it, with the same width, border and highlights. tiny-cmdline also wraps ui2's message `set_pos` handler for this, because ui2 repositions the dialog whenever its content changes. The dialog window's original state is restored together with the cmdline window's.
 
+With `replace_prompt`, the cmdline is passed to ui2 with its type character padded with spaces to the symbol's display width (at least one, e.g. `": "`), and the matching format's symbol is drawn over them with an overlay extmark. The `:` stays in the buffer, because ui2 only highlights a line starting with `:` as Vimscript, and ui2 measures the prompt itself, so the cursor stays aligned.
+
 Cmdline types listed in `native_types` (search by default) are left to ui2, which renders them at the bottom at full width, preserving the native search experience.
 
 The window position is also updated on `VimResized` and `TabEnter` to stay correctly centered after layout changes.
@@ -242,6 +280,7 @@ require("tiny-cmdline").setup({
 - **Completion menu misaligned**: Tune `menu_col_offset` to match your border/padding.
 - **Border doesn't match the rest of Neovim**: Leave `border = nil` to inherit `vim.o.winborder`.
 - **confirm() question at the bottom, prompt centered**: with `native_dialogs = false`, set `stack_dialog = true` to move the question above the cmdline.
+- **Gap after the `replace_prompt` symbol**: at least one space is reserved after the type character, so the prompt is always two cells or wider; one-cell symbols such as `>` leave that space visible as a gap.
 - **Search feels different**: `/` and `?` are in `native_types` by default and rendered at the bottom; remove them from that list to also center them.
 - **Pending keys not shown** (e.g. `d3`, `c3`, `y3`): either move it to statusline with `vim.o.showcmdloc = "statusline"`, or just show cmdline at the bottom. If you do choose statusline just remember to put the `%S` item into your statusline configuration.
 - **Macro recording indicator not shown** (`recording @a`): either add the `vim.fn.reg_recording()` in your statusline configuration, or just show cmdline at the bottom.
