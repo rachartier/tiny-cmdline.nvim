@@ -280,6 +280,7 @@ require("tiny-cmdline").setup({
 - **Completion menu misaligned**: Tune `menu_col_offset` to match your border/padding.
 - **Border doesn't match the rest of Neovim**: Leave `border = nil` to inherit `vim.o.winborder`.
 - **confirm() question at the bottom, prompt centered**: with `native_dialogs = false`, set `stack_dialog = true` to move the question above the cmdline.
+- **confirm()/inputlist() question in the msg window instead of the dialog** (on Neovim 0.13+ with ui2's `targets = "msg"`): after a cancelled cmdline, Neovim can send the question before its prompt, so ui2 routes it like any other message ([neovim/neovim#42154](https://github.com/neovim/neovim/issues/42154)). Send `confirm` messages to the `cmd` target instead; ui2 moves them into the dialog when the prompt opens: `require("vim._core.ui2").enable({ msg = { targets = { default = "msg", confirm = "cmd" } } })`.
 - **Gap after the `replace_prompt` symbol**: at least one space is reserved after the type character, so the prompt is always two cells or wider; one-cell symbols such as `>` leave that space visible as a gap.
 - **Search feels different**: `/` and `?` are in `native_types` by default and rendered at the bottom; remove them from that list to also center them.
 - **Pending keys not shown** (e.g. `d3`, `c3`, `y3`): either move it to statusline with `vim.o.showcmdloc = "statusline"`, or just show cmdline at the bottom. If you do choose statusline just remember to put the `%S` item into your statusline configuration.
